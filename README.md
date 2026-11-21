@@ -21,6 +21,7 @@ Lo diseñé, desarrollé y publiqué de punta a punta, para una clienta real, co
 - **Agenda** semanal con los alumnos de cada horario.
 - **Reservas:** ver el comprobante, confirmar, rechazar o cancelar, y avisar al alumno por WhatsApp con el mensaje ya escrito.
 - **Horarios y alumnos:** carga de disponibilidad, registro y bloqueo de alumnos.
+- **Materias:** agregar o eliminar materias, asignar un precio por hora propio o usar el general del profesor y publicar una descripción opcional para los alumnos.
 - **Avisos por Telegram** al llegar un comprobante, y recordatorios automáticos para cargar horarios y limpiar archivos.
 - **Material con IA:** Gemini genera teoría y ejercicios a partir de los apuntes del alumno, con un chat para pedir ajustes.
 - **Limpieza** de archivos viejos para no superar el almacenamiento gratuito.
@@ -68,7 +69,7 @@ src/
   components/admin/     Pestañas del panel de profesores
   lib/                  Supabase, archivos, fechas y mensajes de WhatsApp
 supabase/
-  001 a 023_*.sql       Scripts para recrear la base de datos, en orden
+  001 a 030_*.sql       Scripts para recrear la base de datos, en orden
   functions/gemini/     Edge Function que se comunica con Gemini
 netlify/functions/      Ping diario para que Supabase no se pause
 pruebas/                Pruebas de concurrencia y de reservas inválidas

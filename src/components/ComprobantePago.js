@@ -10,7 +10,7 @@ import { achicarImagen, formatearMB, MAX_COMPROBANTE, TIPOS_COMPROBANTE } from "
 // no quedan en el repo público y cada profesor los puede cambiar sin
 // tocar el código.
 
-export default function ComprobantePago({ profesorId, minutos, onConfirmar, enviando, errorEnvio }) {
+export default function ComprobantePago({ profesorId, materia, minutos, onConfirmar, enviando, errorEnvio }) {
     // profesorId: el profesor de la materia (1 la profesora, 2 el profesor).
     // enviando: true mientras page.js sube los archivos y guarda la reserva.
     // errorEnvio: el mensaje de error que devolvió ese guardado (o null).
@@ -23,25 +23,37 @@ export default function ComprobantePago({ profesorId, minutos, onConfirmar, envi
 
     useEffect(() => {
         async function cargarProfesor() {
-            const { data, error } = await supabase
-                .from("profesores")
-                .select("precio_por_hora, cbu, alias, titular")
-                .eq("id", profesorId)
-                // .eq("columna", valor): solo la fila donde id es igual a
-                // profesorId ("eq" viene de "equal", igual).
-                .single();
-            // .single() pide exactamente una fila y la devuelve como objeto
-            // (no como lista).
+            try {
+                const [resultadoProfesor, resultadoMateria] = await Promise.all([
+                    supabase
+                        .from("profesores")
+                        .select("precio_por_hora, cbu, alias, titular")
+                        .eq("id", profesorId)
+                        .single(),
+                    supabase
+                        .from("materias")
+                        .select("precio_por_hora")
+                        .eq("nombre", materia)
+                        .eq("profesor_id", profesorId)
+                        .single(),
+                ]);
 
-            if (error) {
+                if (resultadoProfesor.error || resultadoMateria.error) {
+                    setErrorCarga("No se pudieron cargar los datos de pago. Probá de nuevo más tarde.");
+                    return;
+                }
+                setConfig({
+                    ...resultadoProfesor.data,
+                    precio_por_hora:
+                        resultadoMateria.data.precio_por_hora ?? resultadoProfesor.data.precio_por_hora,
+                });
+            } catch {
                 setErrorCarga("No se pudieron cargar los datos de pago. Probá de nuevo más tarde.");
-                return;
             }
-            setConfig(data);
         }
 
         cargarProfesor();
-    }, [profesorId]);
+    }, [profesorId, materia]);
     // [profesorId]: si cambiara el profesor, se vuelve a cargar su cuenta.
 
     if (errorCarga) {

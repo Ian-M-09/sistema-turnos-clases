@@ -20,7 +20,7 @@ export default function IdentificacionAlumno({ datosIniciales, onContinuar }) {
         async function cargarMaterias() {
             const { data, error } = await supabase
                 .from("materias")
-                .select("nombre, profesor_id")
+                .select("nombre, profesor_id, descripcion")
                 .order("orden", { ascending: true });
 
             if (error) {
@@ -41,6 +41,12 @@ export default function IdentificacionAlumno({ datosIniciales, onContinuar }) {
     async function handleSubmit(e) {
         e.preventDefault();
         setError(null);
+
+        const elegida = buscarMateria(materia);
+        if (!elegida) {
+            setError("Esa materia ya no está disponible. Elegí otra.");
+            return;
+        }
 
         if (!/^[0-9]{7,8}$/.test(dni)) {
             // /^[0-9]{7,8}$/ es una expresión regular: de 7 a 8 números y
@@ -76,7 +82,6 @@ export default function IdentificacionAlumno({ datosIniciales, onContinuar }) {
             return;
         }
 
-        const elegida = buscarMateria(materia);
         onContinuar({
             dni,
             materia,
@@ -137,6 +142,12 @@ export default function IdentificacionAlumno({ datosIniciales, onContinuar }) {
             ))}
             </select>
         </div>
+
+        {buscarMateria(materia)?.descripcion && (
+            <p className="text-sm text-texto/70">
+                {buscarMateria(materia).descripcion}
+            </p>
+        )}
 
         {error && (
             <p role="alert" className="text-red-700 font-medium">

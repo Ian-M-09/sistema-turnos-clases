@@ -30,9 +30,9 @@ Dos profesores (desde 009): la profesora (tema rosa) y un profesor, que es Ian (
 Alumnos registrados (desde 009): los registran los profesores (DNI, nombre, apellido, teléfono; los dos pueden registrar y bloquear). En el primer paso el alumno escribe el DNI y verificar_alumno devuelve solo la inicial del nombre (desde 024) y si puede reservar (nunca el nombre completo, el teléfono ni el apellido, para que no se puedan juntar datos probando DNIs). Un alumno bloqueado ve todo sin lugar, sin aviso de que está bloqueado. Hasta tener el panel (Fase C), se registran a mano en el Table Editor.
 
 Calendario: mes actual con flechas (hasta 2 meses adelante). Lee disponibilidad de Supabase, oculta los horarios llenos y los que faltan menos de 3 hs. El alumno elige hora de inicio y duración (horas enteras seguidas del mismo día, más una media hora final si está cargada). Muestra "¡Último lugar!" cuando queda 1 lugar.
-Primer paso: DNI (7 u 8 números) y materia (sale de la tabla materias).
+Primer paso: DNI (7 u 8 números) y materia (sale de la tabla materias; cada profesor puede cargar una descripción opcional que se muestra al alumno).
 Formulario: año que cursa (opcional), notas (opcional) y archivos de apuntes (opcional; PDF, foto o Word). Acepta varios archivos que sumen hasta 3 MB (las fotos se achican solas). Nombre, apellido y teléfono ya no se piden: salen del registro.
-Comprobante: lee precio, CBU, alias y titular de la fila del profesor en la tabla profesores (valores de PRUEBA). El comprobante es obligatorio.
+Comprobante: lee el precio propio de la materia (o el general del profesor si no tiene uno) y los datos de cuenta de la fila del profesor en la tabla profesores (valores de PRUEBA). El comprobante es obligatorio.
 Diseño: paleta rosa sobre fondo crema, fuentes Lora (títulos) y Work Sans, adaptado a celulares, footer "Desarrollado por Ian Miño" con link a https://ian-m-09.github.io/.
 
 Base de datos (RLS activado en todas las tablas):
@@ -41,8 +41,8 @@ disponibilidad: id, fecha, hora, cupo_maximo (5), cupo_ocupado (0), duracion_min
 reservas: id, nombre, apellido, telefono, materia, anio_cursando, notas, apuntes (lista de nombres de archivo), comprobante_url (nombre de archivo, único), monto, estado (pendiente_pago / confirmado / rechazado), creado_en. Sin políticas (cerrada); se escribe solo con la función crear_reserva.
 reserva_horarios: reserva_id (on delete cascade), disponibilidad_id. Une cada reserva con sus horarios. Sin políticas (cerrada).
 chats: id, reserva_id (único, on delete cascade), historial jsonb, creado_en. Sin políticas (cerrada).
-profesores: id (1 profesora, 2 profesor), nombre, tema (rosa/azul), deposito_por_hora, CBU, alias, titular. Lectura pública (no guardar datos privados acá). Reemplaza a configuracion.
-materias: nombre, profesor_id, orden. Lectura pública.
+profesores: id (1 profesora, 2 profesor), nombre, tema (rosa/azul), precio_por_hora, CBU, alias, titular. Lectura pública (no guardar datos privados acá). Reemplaza a configuracion.
+materias: nombre, profesor_id, orden, descripcion opcional y precio_por_hora opcional (si es null, usa el precio del profesor). Lectura pública; cada profesor administra sus materias desde el panel.
 alumnos: id, dni (único), nombre, apellido, telefono, bloqueado, creado_en. Cerrada; anon solo usa verificar_alumno.
 reservas tiene además alumno_id y profesor_id (009).
 Storage: buckets privados comprobantes (2 MB por archivo) y apuntes (3 MB en total por reserva). anon solo puede subir archivos con nombre uuid.extensión; no puede leerlos, reemplazarlos ni borrarlos.
@@ -52,7 +52,7 @@ Clases de 1 hora, mínimo 1 hora por reserva. Reservas de varias horas: siempre 
 Media hora final (confirmado): se carga como una fila aparte en disponibilidad con duracion_minutos = 30 y con la hora en que empieza esa media hora. Solo puede ir al final de una reserva, nunca como inicio.
 Hasta 5 alumnos por horario (cada horario cargado tiene sus 5 lugares). Pueden ser de materias distintas.
 Se reserva con al menos 3 hs de anticipación, también el mismo día (cambio de 029: a las 14:00 se puede reservar desde las 17:00). Las 24 hs valen solo para la devolución del dinero.
-Depósito del 100% del precio de la clase (confirmado 17/11; precio_por_hora en la tabla profesores desde 014, proporcional al tiempo: una media hora paga la mitad). Pago por transferencia al CBU o alias del profesor de la materia y subida del comprobante.
+Depósito del 100% del precio de la clase (precio_por_hora en profesores, salvo que la materia tenga un precio propio; proporcional al tiempo: una media hora paga la mitad). Pago por transferencia al CBU o alias del profesor de la materia y subida del comprobante.
 Cancelaciones (confirmado 17/11): si el alumno cancela con más de 24 hs de anticipación, se le devuelve el 100% del pago; con menos de 24 hs, no se devuelve. Si la reserva vence porque el profesor no confirmó a tiempo, se devuelve todo (B1).
 Estados: pendiente_pago, luego confirmado o rechazado, decidido manualmente por la profesora. Ventana definida: 30 minutos desde que se sube el comprobante; si no confirma ni rechaza en ese lapso, se libera el cupo y la reserva queda en rechazado (decidido; no hay estado "vencido"). La ventana de 30 minutos se valida con ella (ver decisión 4).
 Validación de pagos: la profesora decide cada reserva y debería confirmar en su cuenta bancaria que la plata llegó antes de confirmar (un comprobante se puede editar). No hay forma automática gratuita y confiable de verificarlo.

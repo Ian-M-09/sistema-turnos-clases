@@ -35,6 +35,11 @@ proyecto de Supabase de otra cuenta).
    - `027_limite_textos_reserva.sql`: reservas acepta como máximo 500 caracteres en notas y 60 en anio_cursando.
    - `028_bot_por_profesor.sql`: enviar_telegram usa el token propio de cada profesor (`telegram_bot_token_1` o `telegram_bot_token_2` en Vault) y, si no existe, el común `telegram_bot_token`. avisar_reserva_nueva y recordar_cargar_horarios pasan a enviar por esa función.
    - `029_anticipacion_3_horas.sql`: crear_reserva acepta reservas con al menos 3 horas de anticipación (antes 24). Las 24 horas quedan solo para la devolución del dinero. Correrlo antes de publicar la página que muestra esos horarios.
+   - `030_materias_por_profesor.sql`: los profesores agregan y eliminan sus materias desde el panel; cada materia puede tener descripción y precio por hora propio o usar el precio general del profesor. Actualiza crear_reserva para guardar el monto correcto.
+
+### Revertir 030
+
+`031_deshacer.sql` es un rollback opcional, no se corre como parte del orden normal. Solo elimina las columnas de precio y descripción si todavía no tienen datos; si ya se cargaron, se detiene para evitar perderlos. Después de ejecutarlo, hay que volver a publicar la versión del sitio anterior a 030.
 
 ## Edge Functions
 - `functions/gemini/index.ts`: genera el material con Gemini. Se despliega desde el panel de Supabase (Edge Functions → Deploy a new function → Via Editor, con el nombre `gemini`) o con la CLI. Secretos: `GEMINI_API_KEY_1`, `GEMINI_API_KEY_2` y, opcionales, `GEMINI_MODELO` y `GEMINI_MODELO_RESPALDO`.

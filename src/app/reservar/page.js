@@ -185,6 +185,7 @@ export default function Reservar() {
                 agregar una etiqueta extra al HTML. */}
             <ComprobantePago
                 profesorId={alumno.profesorId}
+                materia={alumno.materia}
                 // La cuenta y el precio son los del profesor de la materia.
                 minutos={turnoElegido.minutosTotales}
                 onConfirmar={handleConfirmarPago}

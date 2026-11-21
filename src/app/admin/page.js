@@ -8,6 +8,7 @@ import ReservasAdmin from "@/components/admin/ReservasAdmin";
 import AgendaAdmin from "@/components/admin/AgendaAdmin";
 import AlumnosAdmin from "@/components/admin/AlumnosAdmin";
 import MisDatosAdmin from "@/components/admin/MisDatosAdmin";
+import MateriasAdmin from "@/components/admin/MateriasAdmin";
 import LimpiezaAdmin from "@/components/admin/LimpiezaAdmin";
 
 // Panel de los profesores. Esta página no tiene ningún link desde el
@@ -17,7 +18,7 @@ import LimpiezaAdmin from "@/components/admin/LimpiezaAdmin";
 // verdad son las políticas RLS de la base: aunque alguien saltee esta
 // pantalla, la base no le devuelve nada si no es profesor.
 
-const SECCIONES = ["Agenda", "Horarios", "Reservas", "Alumnos", "Limpieza", "Mis datos"];
+const SECCIONES = ["Agenda", "Horarios", "Reservas", "Alumnos", "Materias", "Limpieza", "Mis datos"];
 // Las pestañas del panel.
 
 export default function Admin() {
@@ -124,6 +125,7 @@ export default function Admin() {
             {seccion === "Horarios" && <HorariosAdmin />}
             {seccion === "Reservas" && <ReservasAdmin />}
             {seccion === "Alumnos" && <AlumnosAdmin />}
+            {seccion === "Materias" && <MateriasAdmin profesorId={profesor.profesor_id} />}
             {seccion === "Limpieza" && <LimpiezaAdmin />}
             {seccion === "Mis datos" && (
                 <MisDatosAdmin
