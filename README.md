@@ -97,9 +97,7 @@ Necesitás [Node.js](https://nodejs.org/) 20.9 o superior y un proyecto de [Supa
    NEXT_PUBLIC_SUPABASE_ANON_KEY=tu-clave-publica
    SUPABASE_SERVICE_ROLE_KEY=tu-clave-secreta
    ```
-
-   `SUPABASE_SERVICE_ROLE_KEY` se usa solo en el servidor, para la limpieza de archivos. Nunca la publiques ni le pongas el prefijo `NEXT_PUBLIC_`.
-
+   
 4. **Iniciá el proyecto:**
 
    ```bash
