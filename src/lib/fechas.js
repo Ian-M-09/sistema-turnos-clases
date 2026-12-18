@@ -41,10 +41,18 @@ export function proximoLunes() {
 }
 
 export function formatearDia(texto) {
-    // "2026-11-16" → "16/11".
-    const [, m, d] = texto.split("-");
-    // La coma inicial salta el primer elemento (el año): no lo usamos.
-    return `${d}/${m}`;
+    // "2026-11-16" → "16/11/2026".
+    const [a, m, d] = texto.split("-");
+    return `${d}/${m}/${a}`;
+}
+
+export function formatearDiaConNombre(fecha) {
+    const dia = new Date(fecha + "T00:00").toLocaleDateString("es-AR", { weekday: "long" });
+    return `${dia} ${formatearDia(fecha)}`;
+}
+
+export function formatearFechasEnMensaje(mensaje) {
+    return mensaje.replace(/\b\d{4}-\d{2}-\d{2}\b/g, formatearDia);
 }
 
 export function horaFin(hora, minutos) {

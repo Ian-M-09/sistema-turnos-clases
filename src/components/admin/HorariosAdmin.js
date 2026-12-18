@@ -40,6 +40,7 @@ export default function HorariosAdmin() {
             const { data, error } = await supabase
                 .from("disponibilidad")
                 .select("id, fecha, hora, cupo_maximo, cupo_ocupado, duracion_minutos")
+                .is("grupo_id", null)
                 .gte("fecha", lunes)
                 .lte("fecha", domingo)
                 // .gte = mayor o igual (greater than or equal); .lte = menor o igual.

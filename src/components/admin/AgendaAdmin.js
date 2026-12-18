@@ -3,7 +3,8 @@
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { DIAS, sumarDias, lunesDeEstaSemana, formatearDia, horaFin } from "@/lib/fechas";
-
+import ClaseManual from "./ClaseManual";
+import FiltrosHorarios, { coincide, sinFiltros } from "../FiltrosHorarios";
 // Sección "Agenda" del panel (paso C4): los horarios de una semana con
 // los alumnos que vienen a cada uno.
 // - De sus propias reservas, cada profesor ve nombre, apellido y materia.
@@ -14,7 +15,9 @@ import { DIAS, sumarDias, lunesDeEstaSemana, formatearDia, horaFin } from "@/lib
 // - En las confirmadas que ya empezaron aparece "Clase dada" (017).
 
 export default function AgendaAdmin({ profesorId }) {
-    // { profesorId }: el id del profesor que inició sesión (lo pasa page.js).
+    const [filtros, setFiltros] = useState(sinFiltros);
+    const [manual, setManual] = useState(null);
+    const [errorManual, setErrorManual] = useState(null);
     const [lunes, setLunes] = useState(lunesDeEstaSemana);
     // La agenda arranca en la semana actual (Horarios, en la que viene).
     const [horarios, setHorarios] = useState([]);
@@ -50,6 +53,7 @@ export default function AgendaAdmin({ profesorId }) {
     }, [profesorId]);
 
     useEffect(() => {
+        let vigente = true;
         async function cargar() {
             setCargando(true);
             setError(null);
@@ -57,12 +61,13 @@ export default function AgendaAdmin({ profesorId }) {
             // 1. Los horarios de la semana (lectura pública, 003).
             const { data: delaSemana, error: errorHorarios } = await supabase
                 .from("disponibilidad")
-                .select("id, fecha, hora, cupo_maximo, cupo_ocupado, duracion_minutos")
+                .select("id, fecha, hora, cupo_maximo, cupo_ocupado, duracion_minutos, apartado, grupo_id, grupos(nombre, virtual, materia)")
                 .gte("fecha", lunes)
                 .lte("fecha", domingo)
                 .order("fecha")
                 .order("hora");
 
+            if (!vigente) return;
             if (errorHorarios) {
                 setError("No se pudo cargar la agenda.");
                 setCargando(false);
@@ -75,7 +80,7 @@ export default function AgendaAdmin({ profesorId }) {
             if (ids.length > 0) {
                 const { data, error: errorReservas } = await supabase
                     .from("reservas")
-                    .select("id, nombre, apellido, materia, estado, dada_en, reserva_horarios!inner(disponibilidad_id)")
+                    .select("id, alumno_id, manual, nombre, apellido, materia, estado, dada_en, reserva_horarios!inner(disponibilidad_id)")
                     // !inner: trae solo las reservas que tienen al menos un
                     // horario que cumpla el filtro de abajo (sin !inner traería
                     // todas, con la lista de horarios vacía).
@@ -84,6 +89,7 @@ export default function AgendaAdmin({ profesorId }) {
                     .in("reserva_horarios.disponibilidad_id", ids);
                     // Filtro sobre la tabla de adentro: solo los horarios de esta semana.
 
+                if (!vigente) return;
                 if (errorReservas) {
                     setError("No se pudieron cargar las reservas de la agenda.");
                     setCargando(false);
@@ -100,9 +106,11 @@ export default function AgendaAdmin({ profesorId }) {
         }
 
         cargar();
+        return () => { vigente = false; };
     }, [lunes, domingo, version]);
 
     function cambiarSemana(semanas) {
+        setFiltros({ ...filtros, fecha: "" });
         setLunes(sumarDias(lunes, semanas * 7));
     }
 
@@ -144,6 +152,28 @@ export default function AgendaAdmin({ profesorId }) {
         if (error) setError(error.message);
         setVersion((v) => v + 1);
     }
+    function filtrar(f) {
+        setFiltros(f);
+        if (f.fecha) {
+            const dia = new Date(f.fecha + "T00:00").getDay();
+            setLunes(sumarDias(f.fecha, -((dia + 6) % 7)));
+        }
+    }
+
+    function actualizar() {
+        setManual(null);
+        setErrorManual(null);
+        setVersion(v => v + 1);
+    }
+
+    async function cancelar(r) {
+        if (!window.confirm("¿Cancelar la clase manual de " + r.nombre + " y liberar sus cupos?")) return;
+        setTrabajando(r.id);
+        const { error } = await supabase.rpc("clase_manual", { p_id: r.id, p_cancelar: true });
+        setTrabajando(null);
+        if (error) setErrorManual(error.message);
+        else actualizar();
+    }
 
     return (
         <div className="flex flex-col gap-6 w-full max-w-lg text-left">
@@ -168,11 +198,29 @@ export default function AgendaAdmin({ profesorId }) {
         </div>
 
         {lunes !== lunesDeEstaSemana() && (
-            <button onClick={() => setLunes(lunesDeEstaSemana())} className="underline text-sm self-center">
+                <button onClick={() => { setLunes(lunesDeEstaSemana()); setFiltros(sinFiltros); }} className="underline text-sm self-center">
             Volver a esta semana
             </button>
         )}
-
+            <div>
+                <FiltrosHorarios filtros={filtros} cambiar={filtrar} mostrarCupos />
+                <div className="grid grid-cols-7 gap-1 text-center text-sm">
+                    {DIAS.map((nombre, i) => {
+                        const fecha = sumarDias(lunes, i);
+                        return <button key={fecha} disabled={cargando || !horarios.some(h => h.fecha === fecha)}
+                            className={(fecha === filtros.fecha ? "vidrio-activo" : "vidrio") + " py-2 disabled:opacity-30"}
+                            onClick={() => filtrar({ ...filtros, fecha })}>
+                            {nombre.slice(0,3)}<br />{fecha.slice(-2)}
+                        </button>;
+                    })}
+                </div>
+            </div>
+            {errorManual && <p role="alert" className="text-red-700">{errorManual}</p>}
+            {!manual && !cargando && horarios.some(h => !h.grupo_id && h.fecha === filtros.fecha) &&
+                <button className="vidrio py-2" onClick={() => setManual({})}>Agregar clase manual</button>}
+            {manual && <ClaseManual key={manual.id ?? "nueva"} profesorId={profesorId} reserva={manual}
+                horarios={cargando ? [] : horarios} fecha={filtros.fecha} ahora={ahora}
+                cerrar={() => setManual(null)} actualizar={actualizar} />}
         {error && (
             <p role="alert" className="text-red-700 font-medium">
             {error}
@@ -185,7 +233,7 @@ export default function AgendaAdmin({ profesorId }) {
         {!cargando &&
             DIAS.map((nombre, i) => {
             const fecha = sumarDias(lunes, i);
-            const delDia = horarios.filter((h) => h.fecha === fecha);
+                const delDia = horarios.filter(h => h.fecha === fecha && coincide(h, filtros));
             if (delDia.length === 0) return null;
             return (
                 <div key={fecha} className="flex flex-col gap-2">
@@ -208,6 +256,7 @@ export default function AgendaAdmin({ profesorId }) {
                         <p className="flex justify-between gap-2">
                         <span className="font-medium">
                             {hora} a {horaFin(hora, h.duracion_minutos)}
+                            {h.grupos && <span className="block">{h.grupos.materia} · {h.grupos.nombre} · {h.grupos.virtual ? "Virtual" : "Presencial"}</span>}
                         </span>
                         <span>
                             {h.cupo_ocupado}/{h.cupo_maximo} ocupados
@@ -231,7 +280,14 @@ export default function AgendaAdmin({ profesorId }) {
                                     </span>
                                     )}
                                 </span>
-                                {puedeMarcar && !r.dada_en && (
+                                    {r.manual && esElPrimero && !r.dada_en && <>
+                                        {!h.grupo_id && <button className="underline" disabled={!!trabajando} onClick={() => {
+                                            filtrar({ ...filtros, fecha });
+                                            setManual(r);
+                                        }}>Editar clase manual</button>}
+                                        <button className="underline" disabled={!!trabajando} onClick={() => cancelar(r)}>Cancelar clase</button>
+                                    </>}
+                                    {puedeMarcar && !r.dada_en && (
                                     <button
                                     onClick={() => marcarDada(r, true)}
                                     disabled={trabajando === r.id}

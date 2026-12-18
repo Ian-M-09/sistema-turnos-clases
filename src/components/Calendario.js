@@ -3,7 +3,8 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
-
+import FiltrosHorarios, { coincide, sinFiltros } from "./FiltrosHorarios";
+import { aTexto as fechaISO, formatearDia } from "@/lib/fechas";
 const NOMBRES_MESES = [
   "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
   "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
@@ -55,7 +56,9 @@ function textoDuracion(minutos) {
   return `${horas} h ${resto} min`;
 }
 
-export default function Calendario({ onConfirmarHorarios, sinLugares }) {
+export default function Calendario({ onConfirmarHorarios, sinLugares, alumno, inicial }) {
+  const [filtros, setFiltros] = useState(sinFiltros);
+  const [selecciones, setSelecciones] = useState(inicial ?? []);
   // sinLugares: true si el alumno está bloqueado (verificar_alumno, 009).
   // Le mostramos todo como si no quedara lugar, sin decirle por qué.
   const hoy = new Date();
@@ -67,75 +70,63 @@ export default function Calendario({ onConfirmarHorarios, sinLugares }) {
   // getMonth() devuelve el mes actual de 0 a 11. El mes es estado:
   // cuando cambia, React vuelve a dibujar el calendario.
   const [diaSeleccionado, setDiaSeleccionado] = useState(null);
-  const [disponibilidad, setDisponibilidad] = useState([]);
+  const [filas, setFilas] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [errorCarga, setErrorCarga] = useState(null);
   const [inicioElegido, setInicioElegido] = useState(null);
-  // El horario de inicio que tocó el alumno (objeto { id, hora, lugares,
+  // El horario de inicio que tocó el alumno (objeto { id, hora,
   // duracion }), o null si todavía no tocó ninguno.
   const [bloquesElegidos, setBloquesElegidos] = useState(1);
   // Cuántos horarios seguidos usa la reserva (el de inicio cuenta como 1).
 
   useEffect(() => {
+    let vigente = true;
+    let consultando = false;
     async function cargarDisponibilidad() {
-      const { data, error } = await supabase
-        .from("disponibilidad")
-        .select("id, fecha, hora, cupo_maximo, cupo_ocupado, duracion_minutos")
-        // Ahora también pedimos la duración de cada horario.
-        .order("fecha", { ascending: true })
-        .order("hora", { ascending: true });
-
-      if (error) {
-        setErrorCarga("No se pudieron cargar los horarios. Probá de nuevo más tarde.");
-        setCargando(false);
-        return;
+      if (consultando) return;
+      consultando = true;
+      const { data, error } = await supabase.rpc("horarios_alumno", {
+        p_dni: alumno.dni, p_materia: alumno.materia,
+      });
+      consultando = false;
+      if (!vigente) return;
+      setErrorCarga(error ? "No se pudieron cargar los horarios. Reintentando..." : null);
+      if (!error) {
+        const limite = Date.now() + HORAS_MINIMAS * 3600000;
+        setFilas(data.filter(h => !sinLugares && h.cupo_ocupado < h.cupo_maximo &&
+          new Date(h.fecha + "T" + h.hora + "-03:00").getTime() >= limite));
       }
-
-      const limite = Date.now() + HORAS_MINIMAS * 60 * 60 * 1000;
-      // Date.now() devuelve el momento actual en milisegundos.
-      // Sumamos 3 horas: horas * 60 min * 60 seg * 1000 ms.
-      // Todo horario anterior a "limite" ya no se puede reservar.
-
-      const disponibles = data.filter((fila) => {
-        // .filter conserva solo las filas para las que la función
-        // devuelve true.
-        const hayLugar = fila.cupo_ocupado < fila.cupo_maximo;
-        // Da true si todavía quedan lugares.
-        const momentoClase = new Date(`${fila.fecha}T${fila.hora}`).getTime();
-        // Armamos un texto como "2026-09-29T10:00:00" (las comillas
-        // invertidas ` ` permiten meter variables con ${ }).
-        // Sin zona horaria escrita, JavaScript lo toma en la hora local
-        // del navegador. .getTime() lo pasa a milisegundos para comparar.
-        return !sinLugares && hayLugar && momentoClase >= limite;
-        // && exige que se cumplan todas las condiciones a la vez. Con
-        // sinLugares en true, ninguna fila pasa el filtro.
-      });
-
-      const agrupado = [];
-      disponibles.forEach((fila) => {
-        const horario = {
-          id: fila.id,
-          hora: fila.hora.slice(0, 5),
-          lugares: fila.cupo_maximo - fila.cupo_ocupado,
-          // "lugares" guarda cuántos lugares libres quedan: se calcula
-          // restando el cupo ocupado al máximo.
-          duracion: fila.duracion_minutos,
-          // Cuántos minutos dura este horario (60, o 30 si es media hora).
-        };
-        const diaExistente = agrupado.find((d) => d.fecha === fila.fecha);
-        if (diaExistente) {
-          diaExistente.horarios.push(horario);
-        } else {
-          agrupado.push({ fecha: fila.fecha, horarios: [horario] });
-        }
-      });
-
-      setDisponibilidad(agrupado);
       setCargando(false);
     }
-
     cargarDisponibilidad();
-  }, [sinLugares]);
+    const canal = supabase.channel("cambios-cupos")
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "aviso_cupos" }, cargarDisponibilidad)
+      .subscribe();
+    const reloj = setInterval(cargarDisponibilidad, 10000);
+    window.addEventListener("focus", cargarDisponibilidad);
+    return () => {
+      vigente = false;
+      clearInterval(reloj);
+      supabase.removeChannel(canal);
+      window.removeEventListener("focus", cargarDisponibilidad);
+    };
+  }, [sinLugares, alumno]);
+
+  const disponibilidad = filas.filter(h => coincide(h, filtros)).map(h => ({
+    id: h.id, fecha: h.fecha, hora: h.hora.slice(0, 5),
+    lugares: h.cupo_maximo - h.cupo_ocupado,
+    duracion: h.duracion_minutos,
+  }));
+  function cambiarFiltros(f) {
+    setFiltros(f);
+    setInicioElegido(null);
+    setDiaSeleccionado(f.fecha || null);
+    if (f.fecha) {
+      const fecha = new Date(f.fecha + "T00:00");
+      setAnio(fecha.getFullYear());
+      setMes(fecha.getMonth());
+    }
+  }
   // [sinLugares]: el efecto usa esta prop, así que va en la lista. Si
   // cambiara, React volvería a cargar los horarios.
 
@@ -154,7 +145,7 @@ export default function Calendario({ onConfirmarHorarios, sinLugares }) {
   const puedeAvanzar = diferenciaMeses < MESES_ADELANTE;
 
   function cambiarMes(cantidad) {
-    // cantidad vale -1 (mes anterior) o 1 (mes siguiente).
+    setFiltros({ ...filtros, fecha: "" });
     let nuevoMes = mes + cantidad;
     let nuevoAnio = anio;
     // "let" declara una variable que sí se puede reasignar,
@@ -184,14 +175,7 @@ export default function Calendario({ onConfirmarHorarios, sinLugares }) {
   }
 
   function tieneDisponibilidad(fechaTexto) {
-    return disponibilidad.some(
-      (d) =>
-        d.fecha === fechaTexto &&
-        d.horarios.some((h) => h.duracion >= MINUTOS_MINIMOS)
-    );
-    // .some devuelve true si al menos un elemento cumple la condición.
-    // Un día solo se habilita si tiene al menos un horario desde el cual
-    // se pueda empezar (los de media hora no sirven como inicio).
+    return disponibilidad.some(h => h.fecha === fechaTexto && h.duracion >= MINUTOS_MINIMOS);
   }
 
   function handleClickDia(dia) {
@@ -205,16 +189,9 @@ export default function Calendario({ onConfirmarHorarios, sinLugares }) {
     }
   }
 
-  const horariosDelDiaSeleccionado =
-    disponibilidad.find((d) => d.fecha === diaSeleccionado)?.horarios ?? [];
-  // "?." evita un error si find no encontró nada: devuelve undefined.
-  // "??" usa lo de la derecha ([]) si lo de la izquierda es undefined o null.
-
-  const horariosDeInicio = horariosDelDiaSeleccionado.filter(
-    (h) => h.duracion >= MINUTOS_MINIMOS
-  );
-  // Los horarios desde los que se puede empezar: los de media hora quedan
-  // afuera, porque la reserva mínima es de 1 hora.
+  const horariosDelDiaSeleccionado = disponibilidad.filter(h => h.fecha === diaSeleccionado);
+  // Una media hora puede extender una clase, pero no iniciarla.
+  const horariosDeInicio = horariosDelDiaSeleccionado.filter(h => h.duracion >= MINUTOS_MINIMOS);
 
   function armarCadena(inicio) {
     // Arma la lista de horarios pegados que arranca en "inicio".
@@ -259,7 +236,8 @@ export default function Calendario({ onConfirmarHorarios, sinLugares }) {
     return opciones;
   }
 
-  const cadena = inicioElegido ? armarCadena(inicioElegido) : [];
+  const inicio = horariosDeInicio.find(h => h.id === inicioElegido?.id);
+  const cadena = inicio ? armarCadena(inicio) : [];
   // Si hay un inicio elegido arma la cadena de horarios pegados, y si no,
   // queda vacía.
   const opciones = armarOpciones(cadena);
@@ -267,21 +245,41 @@ export default function Calendario({ onConfirmarHorarios, sinLugares }) {
   // La opción que el alumno tiene marcada en este momento.
 
   function elegirInicio(horario) {
+    guardarSeleccion([horario]);
     setInicioElegido(horario);
     setBloquesElegidos(1);
     // Al elegir otro inicio, la duración vuelve a la mínima (1 hora).
   }
 
-  function confirmarHorarios() {
-    const bloque = cadena.slice(0, bloquesElegidos);
-    // .slice(0, n) toma los primeros n elementos de la lista, sin
-    // modificarla: son los horarios que usa la reserva.
-    const fin = aMinutos(inicioElegido.hora) + opcionActual.minutos;
-    const resumen = `de ${inicioElegido.hora} a ${aTexto(fin)}`;
-    // Ej: "de 15:00 a 18:30". Es el texto que se muestra en los pasos siguientes.
-    onConfirmarHorarios(diaSeleccionado, bloque, resumen, opcionActual.minutos);
-    // Le avisamos al padre (page.js): este día, estos horarios, este
-    // resumen y estos minutos totales (para calcular el depósito).
+  function guardarSeleccion(bloques) {
+    const minutos = bloques.reduce((s, b) => s + b.duracion, 0);
+    const hora = bloques[0].hora;
+    const nueva = {
+      fecha: diaSeleccionado, minutos, bloques,
+      resumen: "de " + hora + " a " + aTexto(aMinutos(hora) + minutos),
+    };
+    setSelecciones(previas => [...previas.filter(d => d.fecha !== diaSeleccionado), nueva]
+      .sort((a,b) => a.fecha.localeCompare(b.fecha)));
+  }
+  const lista = selecciones;
+  const total = lista.reduce((s, d) => s + d.minutos, 0);
+  const faltaLugar = lista.some(d => d.bloques.some(b =>
+    !filas.some(h => h.id === b.id)));
+  const fechaMinima = fechaISO(hoy);
+  const fechaMaxima = fechaISO(new Date(hoy.getFullYear(), hoy.getMonth() + MESES_ADELANTE + 1, 0));
+  // Al elegir otro día se quita la fecha y se conserva el rango horario.
+  const filtrosOtroDia = { ...filtros, fecha: "" };
+  const hayOtroDia = opcionActual && filas.some(h =>
+    h.fecha >= fechaMinima && h.fecha <= fechaMaxima &&
+    h.duracion_minutos >= MINUTOS_MINIMOS &&
+    !selecciones.some(s => s.fecha === h.fecha) &&
+    coincide(h, filtrosOtroDia)
+  );
+
+  function agregar() {
+    setInicioElegido(null);
+    setDiaSeleccionado(null);
+    setFiltros(filtrosOtroDia);
   }
 
   if (cargando) {
@@ -294,6 +292,8 @@ export default function Calendario({ onConfirmarHorarios, sinLugares }) {
 
   return (
     <div className="w-full max-w-md">
+      <FiltrosHorarios filtros={filtros} cambiar={cambiarFiltros}
+        min={fechaMinima} max={fechaMaxima} />
       <div className="flex items-center justify-between mb-4">
         <button
           onClick={() => cambiarMes(-1)}
@@ -332,12 +332,10 @@ export default function Calendario({ onConfirmarHorarios, sinLugares }) {
         <span>Sáb</span>
       </div>
 
-      {disponibilidad.length === 0 && (
+      {!disponibilidad.some(h => h.duracion >= MINUTOS_MINIMOS) && (
         <p className="mb-4">
-          Por ahora no hay horarios disponibles. Volvé a mirar en unos días.
+          {sinLugares ? "Por ahora no hay horarios disponibles. Consultá al 3878662230." : "No hay horarios para estos filtros."}
         </p>
-        // Se ve cuando no queda ningún horario con lugar (o el alumno está
-        // bloqueado: ve exactamente lo mismo).
       )}
 
       <div className="grid grid-cols-7 gap-2">
@@ -371,9 +369,10 @@ export default function Calendario({ onConfirmarHorarios, sinLugares }) {
         })}
       </div>
 
-      {diaSeleccionado && (
+      {diaSeleccionado && horariosDeInicio.length > 0 && (
         <div className="mt-6 text-left">
           <h3 className="font-medium mb-2">¿A qué hora querés empezar?</h3>
+          <p className="text-sm mb-2">Elegí un inicio por día. Si lo cambiás, se reemplaza ese día.</p>
           <div className="flex flex-wrap gap-2 mb-4">
             {horariosDeInicio.map((h) => {
               const elegido = inicioElegido?.id === h.id;
@@ -402,9 +401,6 @@ export default function Calendario({ onConfirmarHorarios, sinLugares }) {
                       ¡Último lugar!
                     </span>
                   )}
-                  {/* h.lugares === 1 da true solo si queda exactamente 1 lugar.
-                      && funciona como "y entonces": si lo de la izquierda es
-                      true, se dibuja lo de la derecha. */}
                 </button>
               );
             })}
@@ -417,7 +413,10 @@ export default function Calendario({ onConfirmarHorarios, sinLugares }) {
                 {opciones.map((o) => (
                   <button
                     key={o.bloques}
-                    onClick={() => setBloquesElegidos(o.bloques)}
+                    onClick={() => {
+                      guardarSeleccion(cadena.slice(0, o.bloques));
+                      setBloquesElegidos(o.bloques);
+                    }}
                     aria-pressed={bloquesElegidos === o.bloques}
                     className={`px-4 py-2 font-medium ${
                       bloquesElegidos === o.bloques
@@ -434,23 +433,24 @@ export default function Calendario({ onConfirmarHorarios, sinLugares }) {
             </div>
           )}
 
-          {inicioElegido && opcionActual && (
-            <div>
-              <p className="text-sm mb-2">
-                De {inicioElegido.hora} a{" "}
-                {aTexto(aMinutos(inicioElegido.hora) + opcionActual.minutos)} (
-                {textoDuracion(opcionActual.minutos)})
-              </p>
-              <button
-                onClick={confirmarHorarios}
-                className="vidrio px-6 py-3"
-              >
-                Continuar
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+            {hayOtroDia && <button className="vidrio px-4 py-2" onClick={agregar}>
+              Elegir otro día
+            </button>}
+          </div>
+        )}
+        {lista.length > 0 && <div className="mt-4 flex flex-col gap-3">
+          {lista.map(d => <p key={d.fecha}>
+            {formatearDia(d.fecha)} {d.resumen}{" "}
+            <button className="underline" onClick={() => {
+              if (diaSeleccionado === d.fecha) setInicioElegido(null);
+              setSelecciones(selecciones.filter(s => s.fecha !== d.fecha));
+            }}>Quitar</button>
+          </p>)}
+          <strong>{textoDuracion(total)} · ${Math.round(alumno.precio * total / 60).toLocaleString("es-AR")}</strong>
+          {faltaLugar && <p role="alert">Un horario ya no está disponible. Quitalo para continuar.</p>}
+          <button className="vidrio px-6 py-3 disabled:opacity-60" disabled={faltaLugar}
+            onClick={() => onConfirmarHorarios(lista)}>Continuar</button>
+        </div>}
     </div>
   );
 }

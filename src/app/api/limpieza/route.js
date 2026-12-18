@@ -41,9 +41,12 @@ function clienteAdmin() {
 async function armarResumen(admin) {
     // Pide a la base (021) la lista de reservas y de archivos a limpiar.
     const { data: reservas, error: e1 } = await admin.rpc("reservas_para_limpiar");
-    const { data: archivos, error: e2 } = await admin.rpc("archivos_para_limpiar");
+    const { data: referencias, error: e2 } = await admin.rpc("archivos_para_limpiar");
     if (e1 || e2) return null;
 
+    // Las fechas de un mismo pago comparten comprobante y apuntes.
+    // Cada objeto de Storage se cuenta y se elimina una sola vez.
+    const archivos = [...new Map(referencias.map(a => [`${a.bucket}/${a.nombre}`, a])).values()];
     const ids = reservas.map((r) => r.reserva_id);
     let chats = 0;
     if (ids.length > 0) {

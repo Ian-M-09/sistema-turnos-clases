@@ -26,7 +26,7 @@ const RECHAZOS = {
     },
     dni_no_registrado: {
         estado: 404,
-        mensaje: "Ese DNI no está registrado. Escribile a tu profesor para que te registre.",
+        mensaje: "Ese DNI no está registrado. Escribile al 3878662230 para que te registren.",
     },
     bloqueado: {
         estado: 403,

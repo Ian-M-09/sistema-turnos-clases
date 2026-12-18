@@ -3,12 +3,14 @@
 import { useState, useRef } from "react";
 import Link from "next/link";
 import IdentificacionAlumno from "@/components/IdentificacionAlumno";
+import GruposAlumno from "@/components/GruposAlumno";
 import Calendario from "@/components/Calendario";
 import FormularioAlumno from "@/components/FormularioAlumno";
 import ComprobantePago from "@/components/ComprobantePago";
 import Ubicacion from "@/components/Ubicacion";
 import { supabase } from "@/lib/supabase";
 import { subirArchivo } from "@/lib/archivos";
+import { formatearDia, formatearFechasEnMensaje } from "@/lib/fechas";
 
 export default function Reservar() {
     const [paso, setPaso] = useState("identificacion"); // "identificacion" | "calendario" | "datos" | "pago" | "listo"
@@ -40,14 +42,19 @@ export default function Reservar() {
     }
 
     function handleIdentificado(datos) {
+        if (alumno?.dni !== datos.dni || alumno?.materia !== datos.materia) {
+            setTurnoElegido(null);
+            setDatosAlumno(null);
+        }
         setAlumno(datos);
         setPaso("calendario");
     }
 
-    function handleConfirmarHorarios(fecha, horarios, resumen, minutosTotales) {
-        // Ahora recibe el día, la LISTA de horarios (cada uno con su id), el
-        // texto resumen para mostrar y los minutos totales de la reserva.
-        setTurnoElegido({ fecha, horarios, resumen, minutosTotales });
+    function handleConfirmarHorarios(selecciones, grupo = null) {
+        const minutosTotales = selecciones.reduce((s, d) => s + d.minutos, 0);
+        setTurnoElegido({ grupo, selecciones, minutosTotales,
+            horarios: selecciones.flatMap(d => d.bloques),
+            resumen: selecciones.map(d => formatearDia(d.fecha) + " " + d.resumen).join(" · ") });
         setErrorEnvio(null);
         setSinLugar(false);
         setPaso("datos");
@@ -81,13 +88,13 @@ export default function Reservar() {
             // 3. Llamar a la función crear_reserva de la base (009). Ella
             // valida todo de nuevo y guarda la reserva, todo o nada. El
             // nombre, apellido y teléfono los saca de la tabla alumnos con el DNI.
-            const { data, error } = await supabase.rpc("crear_reserva", {
-                // .rpc("nombre", { parámetros }) ejecuta una función SQL. Los
-                // nombres de las claves tienen que ser iguales a los de la función.
+            const grupo = turnoElegido.grupo;
+            const { data, error } = await supabase.rpc(grupo ? "inscribir_grupo" : "crear_reserva_alumno", {
+                p_monto: grupo ? alumno.precio : Math.round(alumno.precio * turnoElegido.minutosTotales / 60),
                 p_horarios: turnoElegido.horarios.map((h) => h.id),
                 // De cada horario elegido nos quedamos solo con su id.
                 p_dni: alumno.dni,
-                p_materia: alumno.materia,
+                ...(grupo ? { p_id: grupo.id, p_revision: grupo.revision } : { p_materia: alumno.materia }),
                 p_anio_cursando: datosAlumno.anioCursando,
                 p_notas: datosAlumno.notas,
                 p_apuntes: nombresApuntes,
@@ -97,8 +104,9 @@ export default function Reservar() {
             if (error) {
                 // error.message trae el texto del "raise exception" de la
                 // función (ya está en español y pensado para el alumno).
-                setErrorEnvio(error.message);
+                setErrorEnvio(formatearFechasEnMensaje(error.message));
                 setSinLugar(
+                    /grupo|horario|ya tiene una reserva/i.test(error.message) ||
                     error.message.includes("Ya no queda lugar") ||
                     error.message.includes("ya no existe") ||
                     error.message.includes("3 horas de anticipación")
@@ -111,7 +119,7 @@ export default function Reservar() {
             if (!data) {
                 // Desde 015, crear_reserva devuelve null (en vez de un error)
                 // cuando el DNI no está registrado, para poder anotar el intento.
-                setErrorEnvio("Ese DNI no está registrado. Escribile a tu profesor para que te registre.");
+                setErrorEnvio("Ese DNI no está registrado. Escribile al 3878662230 para que te registren.");
                 return;
             }
 
@@ -149,25 +157,27 @@ export default function Reservar() {
             >
                 Cambiar DNI o materia
             </button>
-            <Calendario
+            {alumno.paquete ? <GruposAlumno alumno={alumno} onElegir={handleConfirmarHorarios} /> : <Calendario
+                alumno={alumno}
+                inicial={turnoElegido?.selecciones}
                 onConfirmarHorarios={handleConfirmarHorarios}
                 sinLugares={!alumno.habilitado}
                 // Un alumno bloqueado ve todos los horarios sin lugar.
-            />
+            />}
             </>
         )}
 
         {paso === "datos" && (
             <div className="flex flex-col items-center gap-4 w-full max-w-md">
             <p className="text-lg">
-                Turno elegido: <strong>{turnoElegido.fecha}</strong>,{" "}
+                {turnoElegido.grupo?.nombre || "Turnos elegidos"}{" "}
                 <strong>{turnoElegido.resumen}</strong>
             </p>
             <button
                 onClick={() => setPaso("calendario")}
                 className="vidrio px-6 py-3"
             >
-                Cambiar horario
+                {alumno.paquete ? "Cambiar grupo" : "Cambiar horario"}
             </button>
             <FormularioAlumno
                 turno={turnoElegido}
@@ -183,10 +193,14 @@ export default function Reservar() {
             <>
             {/* <> ... </> es un "Fragment": agrupa varios elementos sin
                 agregar una etiqueta extra al HTML. */}
+            {!turnoElegido.grupo && turnoElegido.selecciones.length > 1 && <p>La devolución se calcula por fecha, según el importe proporcional de cada clase.</p>}
             <ComprobantePago
                 profesorId={alumno.profesorId}
-                materia={alumno.materia}
-                // La cuenta y el precio son los del profesor de la materia.
+                alumno={alumno}
+                grupo={turnoElegido.grupo}
+                horarios={turnoElegido.horarios}
+                selecciones={turnoElegido.selecciones}
+                precio={alumno.precio}
                 minutos={turnoElegido.minutosTotales}
                 onConfirmar={handleConfirmarPago}
                 enviando={enviando}
@@ -197,7 +211,7 @@ export default function Reservar() {
                 onClick={() => setPaso("calendario")}
                 className="vidrio px-6 py-3"
                 >
-                Elegir otro horario
+                {alumno.paquete ? "Elegir otro grupo" : "Elegir otro horario"}
                 </button>
             )}
             {!enviando && !sinLugar && (
@@ -217,7 +231,7 @@ export default function Reservar() {
             ¡Listo! Tu turno quedó pendiente de confirmación. Te van a avisar
             por WhatsApp cuando esté confirmado.
             </p>
-            <Ubicacion />
+            {turnoElegido.grupo?.virtual ? <p>El profesor te enviará el enlace por WhatsApp al confirmar.</p> : <Ubicacion />}
             </>
         )}
 
