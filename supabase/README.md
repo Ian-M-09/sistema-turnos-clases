@@ -37,6 +37,31 @@ proyecto de Supabase de otra cuenta).
    - `029_anticipacion_3_horas.sql`: crear_reserva acepta reservas con al menos 3 horas de anticipación (antes 24). Las 24 horas quedan solo para la devolución del dinero. Correrlo antes de publicar la página que muestra esos horarios.
    - `030_materias_por_profesor.sql`: los profesores agregan y eliminan sus materias desde el panel; cada materia puede tener descripción y precio por hora propio o usar el precio general del profesor. Actualiza crear_reserva para guardar el monto correcto.
 
+   - `032_reservas.sql` se aplica una vez después de 030 en una base de prueba. Omitir 031. Requiere las políticas y restricciones originales. Las materias existentes quedan generales. Las columnas nulas de alumnos y bloques indican acceso general. Al confirmar un pago con varias fechas se conserva la primera reserva como raíz y se vinculan las demás mediante `pago_origen`. Cada clase tiene su importe proporcional y plazo de devolución. Los archivos se conservan hasta que pase el plazo de limpieza de la última fecha. Realtime publica solo la revisión de cupos si existe la publicación `supabase_realtime`.
+
+   - `033_notificar_cupos.sql` se aplica después de 032. Corrige el aviso de cambios de disponibilidad cuando se exigen actualizaciones con `WHERE`. Si ya aplicaste 032, ejecutá solo 033.
+
+   - `034_grupos.sql` se aplica una vez después de 033. Probar primero en una copia con datos ficticios. Cambia las restricciones de duración e inicio en disponibilidad para que los grupos admitan intervalos completos, manteniendo la unicidad de los bloques generales. Agrega el precio por paquete, los grupos, las referencias desde disponibilidad y reservas y las funciones para administrar grupos, consultar e inscribir.
+
+### Grupos y paquetes
+
+En Materias, elegir la opción de paquete, definir el importe común y guardar. En Administrar grupos, elegir Crear grupo. Agregar las fechas del período o días sueltos y revisar la lista antes de guardar. Cada grupo admite una clase por día y se puede restringir adicionalmente a alumnos de la materia. Los enlaces HTTPS se leen desde la cuenta del profesor. La confirmación de WhatsApp se envía manualmente como en las reservas comunes.
+
+- Los encuentros se generan directamente. Para la modalidad presencial se requiere una franja sin horarios generales ni otros grupos presenciales. Solo pueden coincidir profesores distintos en modalidades distintas.
+- La inscripción tardía incluye todas las clases futuras al precio completo. Se conservan las tres horas de anticipación online para el próximo encuentro. La carga manual confirma las fechas futuras sin cobro. Tras la confirmación, el importe se distribuye por fecha para el registro de clases. Las cancelaciones individuales del alumno no generan devolución. El vencimiento de un pago pendiente conserva la política anterior.
+- Los grupos sin historial se pueden eliminar o editar por completo. Con reservas, reprogramar cada fecha desde el grupo conserva los vínculos originales. El panel ofrece enlaces de WhatsApp para avisar a los inscriptos.
+
+### Verificación local de 032 a 034
+
+Desde la raíz en PowerShell, con Node instalado, estas pruebas crean una base en memoria y simulan Auth y Storage. No leen las variables del sitio ni hacen transferencias.
+
+```powershell
+$tmp = Join-Path $env:TEMP 'turnos-test-032'
+npm.cmd install --prefix $tmp --ignore-scripts --no-audit --no-fund @electric-sql/pglite
+$env:NODE_PATH = Join-Path $tmp 'node_modules'
+node pruebas/reservas032.cjs
+```
+
 ### Revertir 030
 
 `031_deshacer.sql` es un rollback opcional, no se corre como parte del orden normal. Solo elimina las columnas de precio y descripción si todavía no tienen datos; si ya se cargaron, se detiene para evitar perderlos. Después de ejecutarlo, hay que volver a publicar la versión del sitio anterior a 030.

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
+import { formatearDiaConNombre } from "@/lib/fechas";
 import { achicarImagen, formatearMB, MAX_COMPROBANTE, TIPOS_COMPROBANTE } from "@/lib/archivos";
 
 // El precio por hora, el CBU, el alias y el titular ya no están escritos
@@ -10,7 +11,7 @@ import { achicarImagen, formatearMB, MAX_COMPROBANTE, TIPOS_COMPROBANTE } from "
 // no quedan en el repo público y cada profesor los puede cambiar sin
 // tocar el código.
 
-export default function ComprobantePago({ profesorId, materia, minutos, onConfirmar, enviando, errorEnvio }) {
+export default function ComprobantePago({ profesorId, grupo, alumno, horarios, selecciones, precio, minutos, onConfirmar, enviando, errorEnvio }) {
     // profesorId: el profesor de la materia (1 la profesora, 2 el profesor).
     // enviando: true mientras page.js sube los archivos y guarda la reserva.
     // errorEnvio: el mensaje de error que devolvió ese guardado (o null).
@@ -24,28 +25,36 @@ export default function ComprobantePago({ profesorId, materia, minutos, onConfir
     useEffect(() => {
         async function cargarProfesor() {
             try {
-                const [resultadoProfesor, resultadoMateria] = await Promise.all([
-                    supabase
-                        .from("profesores")
-                        .select("precio_por_hora, cbu, alias, titular")
-                        .eq("id", profesorId)
-                        .single(),
-                    supabase
-                        .from("materias")
-                        .select("precio_por_hora")
-                        .eq("nombre", materia)
-                        .eq("profesor_id", profesorId)
-                        .single(),
+                const [resultadoProfesor, catalogo, disponibles] = await Promise.all([
+                    supabase.from("profesores").select("cbu, alias, titular").eq("id", profesorId).single(),
+                    supabase.rpc("catalogo_reservas", { p_dni: alumno.dni }),
+                    supabase.rpc(grupo ? "grupos_alumno" : "horarios_alumno", { p_dni: alumno.dni, p_materia: alumno.materia }),
                 ]);
-
-                if (resultadoProfesor.error || resultadoMateria.error) {
+                if (resultadoProfesor.error || catalogo.error || disponibles.error) {
                     setErrorCarga("No se pudieron cargar los datos de pago. Probá de nuevo más tarde.");
+                    return;
+                }
+                const materia = catalogo.data.find(m => m.nombre === alumno.materia && m.profesor_id === profesorId);
+                if (!materia || Number(grupo ? materia.precio_paquete : materia.precio_por_hora) !== precio) {
+                    setErrorCarga("Cambió la materia o su tarifa. Volvé a elegir la materia antes de transferir.");
+                    return;
+                }
+                const limite = Date.now() + 3 * 3600000;
+                if (grupo) {
+                    const actual = disponibles.data.find(g => g.id === grupo.id && g.revision === grupo.revision);
+                    if (!actual || actual.clases.length !== horarios.length ||
+                        horarios.some((h, i) => h.id !== actual.clases[i].id)) {
+                        setErrorCarga("El grupo cambió o ya no está disponible. Volvé a elegir antes de transferir.");
+                        return;
+                    }
+                } else if (horarios.some(b => !disponibles.data.some(h => h.id === b.id &&
+                    h.cupo_ocupado < h.cupo_maximo && new Date(h.fecha + "T" + h.hora + "-03:00").getTime() >= limite))) {
+                    setErrorCarga("Un horario ya no está disponible. Volvé a elegir antes de transferir.");
                     return;
                 }
                 setConfig({
                     ...resultadoProfesor.data,
-                    precio_por_hora:
-                        resultadoMateria.data.precio_por_hora ?? resultadoProfesor.data.precio_por_hora,
+                    precio_por_hora: precio,
                 });
             } catch {
                 setErrorCarga("No se pudieron cargar los datos de pago. Probá de nuevo más tarde.");
@@ -53,7 +62,7 @@ export default function ComprobantePago({ profesorId, materia, minutos, onConfir
         }
 
         cargarProfesor();
-    }, [profesorId, materia]);
+    }, [profesorId, precio, alumno, horarios, grupo]);
     // [profesorId]: si cambiara el profesor, se vuelve a cargar su cuenta.
 
     if (errorCarga) {
@@ -67,7 +76,7 @@ export default function ComprobantePago({ profesorId, materia, minutos, onConfir
     const precioPorHora = Number(config.precio_por_hora);
     // Supabase devuelve las columnas numeric como texto ("15000.00") para
     // no perder precisión. Number() lo convierte en número para hacer cuentas.
-    const montoTotal = Math.round((precioPorHora * minutos) / 60);
+    const montoTotal = grupo ? precio : Math.round((precioPorHora * minutos) / 60);
     // El pago es proporcional al tiempo: para 3 h 30 min (210 minutos)
     // da 15000 * 210 / 60 = 52500. "*" multiplica y "/" divide.
     // Math.round redondea al entero más cercano, por si la cuenta da decimales.
@@ -115,9 +124,10 @@ export default function ComprobantePago({ profesorId, materia, minutos, onConfir
         >
         <div className="bg-superficie border border-borde rounded-lg p-4 text-center">
             <p className="font-medium mb-1">
-            Transferir el pago de la clase: ${montoTotal.toLocaleString("es-AR")}
+            Total a transferir: ${montoTotal.toLocaleString("es-AR")}
             </p>
-            {minutos !== 60 && (
+            {grupo && <p className="text-sm mb-1">{grupo.nombre} · {grupo.virtual ? "Virtual" : "Presencial"} · Paquete completo</p>}
+            {!grupo && minutos !== 60 && (
             <p className="text-sm mb-1">
                 {(minutos / 60).toLocaleString("es-AR")} horas × $
                 {precioPorHora.toLocaleString("es-AR")}
@@ -135,15 +145,25 @@ export default function ComprobantePago({ profesorId, materia, minutos, onConfir
             <p className="text-sm">
             Nombre: <strong>{config.titular}</strong>
             </p>
+            <ul aria-label="Clases incluidas en la transferencia"
+                className="mt-3 pt-2 border-t border-borde text-sm text-texto/70 space-y-1">
+                {selecciones.map(({ fecha, resumen }) => (
+                    <li key={fecha}>
+                        <time dateTime={fecha}>
+                            {formatearDiaConNombre(fecha)}
+                        </time> · {resumen}
+                    </li>
+                ))}
+            </ul>
         </div>
 
         <div className="bg-suave border border-borde rounded-lg p-3 text-sm">
             <p className="font-medium mb-1">Política de devolución</p>
-            <p>
+            {grupo ? <p>El precio es por el paquete completo. Si cancelás o faltás a una clase del grupo, no hay devolución.</p> : <p>
             Si cancelás la clase con más de 24 horas de anticipación, se te
             devuelve el 100% del pago. Si cancelás con menos de 24 horas, el
             pago no se devuelve.
-            </p>
+            </p>}
         </div>
 
         <div className="flex flex-col">

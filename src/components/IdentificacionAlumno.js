@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 
 // Primer paso de /reservar: el alumno pone su DNI y elige la materia.
@@ -10,29 +10,12 @@ import { supabase } from "@/lib/supabase";
 
 export default function IdentificacionAlumno({ datosIniciales, onContinuar }) {
     const [materias, setMaterias] = useState([]);
-    const [errorCarga, setErrorCarga] = useState(null);
+    const [identidad, setIdentidad] = useState(null);
     const [dni, setDni] = useState(datosIniciales?.dni ?? "");
     const [materia, setMateria] = useState(datosIniciales?.materia ?? "");
     const [error, setError] = useState(null);
     const [verificando, setVerificando] = useState(false);
 
-    useEffect(() => {
-        async function cargarMaterias() {
-            const { data, error } = await supabase
-                .from("materias")
-                .select("nombre, profesor_id, descripcion")
-                .order("orden", { ascending: true });
-
-            if (error) {
-                setErrorCarga("No se pudieron cargar las materias. Probá de nuevo más tarde.");
-                return;
-            }
-            setMaterias(data);
-        }
-
-        cargarMaterias();
-    }, []);
-    // [] al final: el efecto corre una sola vez, cuando aparece el componente.
 
     function buscarMateria(nombre) {
         return materias.find((m) => m.nombre === nombre);
@@ -43,11 +26,13 @@ export default function IdentificacionAlumno({ datosIniciales, onContinuar }) {
         setError(null);
 
         const elegida = buscarMateria(materia);
-        if (!elegida) {
-            setError("Esa materia ya no está disponible. Elegí otra.");
+        if (identidad && elegida) {
+            onContinuar({ dni, materia, profesorId: elegida.profesor_id,
+                paquete: elegida.precio_paquete != null,
+                precio: Number(elegida.precio_paquete ?? elegida.precio_por_hora), inicialAlumno: identidad.inicial,
+                habilitado: identidad.habilitado });
             return;
         }
-
         if (!/^[0-9]{7,8}$/.test(dni)) {
             // /^[0-9]{7,8}$/ es una expresión regular: de 7 a 8 números y
             // nada más. .test(texto) da true si el texto cumple el patrón.
@@ -72,7 +57,7 @@ export default function IdentificacionAlumno({ datosIniciales, onContinuar }) {
         }
         if (!data) {
             // La función devuelve null cuando el DNI no está registrado.
-            setError("Ese DNI no está registrado. Escribile a tu profesor para que te registre y después volvé a intentar.");
+            setError("Ese DNI no está registrado. Escribile al 3878662230 para que te registren.");
             return;
         }
         if (data.tiene_pendiente) {
@@ -82,21 +67,16 @@ export default function IdentificacionAlumno({ datosIniciales, onContinuar }) {
             return;
         }
 
-        onContinuar({
-            dni,
-            materia,
-            profesorId: elegida.profesor_id,
-            inicialAlumno: data.inicial,
-            // Solo la inicial (por ejemplo "J."): desde 024 la base ya no
-            // devuelve el nombre, para no exponer datos de alumnos menores.
-            habilitado: data.habilitado,
-            // habilitado es false si el alumno está bloqueado. No se lo
-            // decimos: el calendario simplemente le muestra todo sin lugar.
-        });
-    }
-
-    if (errorCarga) {
-        return <p className="text-center">{errorCarga}</p>;
+        setVerificando(true);
+        const catalogo = await supabase.rpc("catalogo_reservas", { p_dni: dni });
+        setVerificando(false);
+        if (catalogo.error || !catalogo.data.length) {
+            setError(catalogo.error ? "No se pudieron cargar las materias." : "Sin materias disponibles. Consultá al 3878662230.");
+            return;
+        }
+        setMaterias(catalogo.data);
+        setIdentidad(data);
+        if (!catalogo.data.some(m => m.nombre === materia)) setMateria("");
     }
 
     return (
@@ -110,7 +90,14 @@ export default function IdentificacionAlumno({ datosIniciales, onContinuar }) {
             type="text"
             inputMode="numeric"
             value={dni}
-            onChange={(e) => setDni(e.target.value.replace(/[^0-9]/g, "").slice(0, 8))}
+                    disabled={verificando}
+                    onChange={(e) => {
+                        setIdentidad(null);
+                        setMaterias([]);
+                        setMateria("");
+                        setError(null);
+                        setDni(e.target.value.replace(/[^0-9]/g, "").slice(0, 8));
+                    }}
             // Igual que el teléfono: borra todo lo que no sea número y
             // corta en 8 caracteres.
             className="w-full border border-borde rounded-lg px-3 py-2 bg-superficie"
@@ -118,7 +105,7 @@ export default function IdentificacionAlumno({ datosIniciales, onContinuar }) {
             />
         </div>
 
-        <div className="flex flex-col">
+            {identidad && <div className="flex flex-col">
             <label htmlFor="materia" className="mb-1 font-medium">
             Materia
             </label>
@@ -141,7 +128,7 @@ export default function IdentificacionAlumno({ datosIniciales, onContinuar }) {
                 // el nombre de la tabla.
             ))}
             </select>
-        </div>
+            </div>}
 
         {buscarMateria(materia)?.descripcion && (
             <p className="text-sm text-texto/70">
@@ -157,10 +144,10 @@ export default function IdentificacionAlumno({ datosIniciales, onContinuar }) {
 
         <button
             type="submit"
-            disabled={verificando || materias.length === 0}
+                disabled={verificando}
             className="vidrio px-6 py-3 disabled:opacity-60"
         >
-            {verificando ? "Verificando..." : "Continuar"}
+                {verificando ? "Verificando..." : identidad ? "Continuar" : "Ver materias"}
         </button>
         </form>
     );

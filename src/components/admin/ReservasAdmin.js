@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
+import { formatearDiaConNombre } from "@/lib/fechas";
 import { linkWhatsApp, mensajeConfirmada, mensajeRechazada, mensajeCancelada, mensajeVencida } from "@/lib/whatsapp";
 import ChatGemini from "@/components/admin/ChatGemini";
 
@@ -40,30 +41,24 @@ function prepararReserva(r) {
         .map((rh) => rh.disponibilidad)
         .filter(Boolean)
         // .filter(Boolean) saca los null (un horario que ya no existe).
-        .sort((a, b) => aMinutos(a.hora) - aMinutos(b.hora));
-        // .sort ordena la lista; con (a, b) => a - b va de menor a mayor.
+        .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.hora.localeCompare(b.hora));
 
     if (horarios.length === 0) return { ...r, clase: null, terminaEn: 0 };
 
-    const primero = horarios[0];
-    const ultimo = horarios[horarios.length - 1];
-    const inicio = aMinutos(primero.hora);
-    const fin = aMinutos(ultimo.hora) + ultimo.duracion_minutos;
-    const fechaLocal = new Date(`${primero.fecha}T00:00`);
-    const [, mes, dia] = primero.fecha.split("-");
-
+    const fechas = [...new Set(horarios.map(h => h.fecha))];
+    const resumen = fechas.map(fecha => {
+        const dia = horarios.filter(h => h.fecha === fecha);
+        const ultimo = dia.at(-1);
+        const desde = dia[0].hora.slice(0, 5);
+        const hasta = aHora(aMinutos(ultimo.hora) + ultimo.duracion_minutos);
+        const texto = formatearDiaConNombre(fecha);
+        return texto + ", de " + desde + " a " + hasta;
+    }).join(" · ");
+    const ultimo = horarios.at(-1);
     return {
         ...r,
-        clase: {
-            nombre: r.nombre,
-            materia: r.materia,
-            dia: `${fechaLocal.toLocaleDateString("es-AR", { weekday: "long" })} ${dia}/${mes}`,
-            // weekday: "long" da el nombre del día ("lunes").
-            desde: aHora(inicio),
-            hasta: aHora(fin),
-        },
-        terminaEn: fechaLocal.getTime() + fin * MINUTO,
-        // Medianoche de ese día + los minutos hasta el fin de la clase.
+        clase: { nombre: r.nombre, materia: r.materia, grupo: r.grupos, resumen },
+        terminaEn: new Date(ultimo.fecha + "T" + ultimo.hora + "-03:00").getTime() + ultimo.duracion_minutos * MINUTO,
     };
 }
 
@@ -89,11 +84,12 @@ export default function ReservasAdmin() {
             const { data, error } = await supabase
                 .from("reservas")
                 .select(
-                    "id, nombre, apellido, telefono, materia, anio_cursando, notas, apuntes, comprobante_url, monto, estado, creado_en, vencida, reserva_horarios(disponibilidad(fecha, hora, duracion_minutos))"
+                    "id, nombre, apellido, telefono, materia, anio_cursando, notas, apuntes, comprobante_url, monto, estado, creado_en, vencida, grupos(nombre,virtual,enlace), reserva_horarios(disponibilidad(fecha, hora, duracion_minutos))"
                 )
                 // reserva_horarios(disponibilidad(...)): trae, en la misma
                 // consulta, los horarios de cada reserva y los datos de cada
                 // horario (Supabase sigue las claves foráneas de 004).
+                .eq("manual", false)
                 .or("estado.in.(pendiente_pago,confirmado),and(vencida.eq.true,devuelto_en.is.null)")
                 // .or("a,b"): las filas que cumplen a O b.
                 //   a = estado es pendiente_pago o confirmado.
@@ -120,8 +116,9 @@ export default function ReservasAdmin() {
             // Links firmados para ver los archivos: vencen en 1 hora (3600
             // segundos). createSignedUrls pide varios de una vez.
             const nuevos = {};
-            const comprobantes = todas.map((r) => r.comprobante_url);
-            const apuntes = todas.flatMap((r) => r.apuntes);
+            // Varias clases pueden compartir los archivos de una sola transferencia.
+            const comprobantes = [...new Set(todas.map((r) => r.comprobante_url))];
+            const apuntes = [...new Set(todas.flatMap((r) => r.apuntes))];
             // .flatMap: como .map, pero "aplana" las listas de cada reserva en
             // una sola lista de nombres.
             for (const [bucket, nombres] of [["comprobantes", comprobantes], ["apuntes", apuntes]]) {
@@ -144,7 +141,7 @@ export default function ReservasAdmin() {
         if (accion !== "confirmar") {
             const pregunta = accion === "rechazar"
                 ? `¿Rechazar la reserva de ${reserva.nombre} ${reserva.apellido}? Se liberan sus lugares.`
-                : `¿Cancelar la clase de ${reserva.nombre} ${reserva.apellido}? Se liberan sus lugares.`;
+                : reserva.grupos ? "¿Cancelar esta clase del paquete sin devolución? Para trasladar a todos, usá Reprogramar en Grupos." : `¿Cancelar la clase de ${reserva.nombre} ${reserva.apellido}? Se liberan sus lugares.`;
             if (!window.confirm(pregunta)) return;
         }
 
@@ -176,7 +173,7 @@ export default function ReservasAdmin() {
         } else {
             const monto = Number(reserva.monto).toLocaleString("es-AR");
             setAviso({
-                texto: devolucion
+                texto: reserva.grupos ? "Clase de paquete cancelada sin devolución. Avisale por WhatsApp." : devolucion
                     ? `Clase cancelada con más de 24 hs: corresponde DEVOLVER $${monto}. Avisale por WhatsApp:`
                     : "Clase cancelada con menos de 24 hs: NO corresponde devolución. Avisale por WhatsApp:",
                 whatsapp: linkWhatsApp(reserva.telefono, mensajeCancelada(clase, devolucion, monto)),
@@ -222,8 +219,8 @@ export default function ReservasAdmin() {
                 <p className="font-medium">${Number(r.monto).toLocaleString("es-AR")}</p>
             </div>
             <p>
-                {r.materia}
-                {r.clase && ` · ${r.clase.dia}, de ${r.clase.desde} a ${r.clase.hasta}`}
+                {r.materia}{r.grupos && " · " + r.grupos.nombre + (r.grupos.virtual ? " · Virtual" : " · Presencial")}
+                {r.clase && " · " + r.clase.resumen}
             </p>
             <p>Tel: {r.telefono}{r.anio_cursando && ` · ${r.anio_cursando}`}</p>
             {r.notas && <p className="italic">“{r.notas}”</p>}
