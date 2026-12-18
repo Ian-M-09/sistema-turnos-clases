@@ -3,7 +3,6 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
-import FiltrosHorarios, { coincide, sinFiltros } from "./FiltrosHorarios";
 import { aTexto as fechaISO, formatearDia } from "@/lib/fechas";
 const NOMBRES_MESES = [
   "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -57,7 +56,6 @@ function textoDuracion(minutos) {
 }
 
 export default function Calendario({ onConfirmarHorarios, sinLugares, alumno, inicial }) {
-  const [filtros, setFiltros] = useState(sinFiltros);
   const [selecciones, setSelecciones] = useState(inicial ?? []);
   // sinLugares: true si el alumno está bloqueado (verificar_alumno, 009).
   // Le mostramos todo como si no quedara lugar, sin decirle por qué.
@@ -112,21 +110,11 @@ export default function Calendario({ onConfirmarHorarios, sinLugares, alumno, in
     };
   }, [sinLugares, alumno]);
 
-  const disponibilidad = filas.filter(h => coincide(h, filtros)).map(h => ({
+  const disponibilidad = filas.map(h => ({
     id: h.id, fecha: h.fecha, hora: h.hora.slice(0, 5),
     lugares: h.cupo_maximo - h.cupo_ocupado,
     duracion: h.duracion_minutos,
   }));
-  function cambiarFiltros(f) {
-    setFiltros(f);
-    setInicioElegido(null);
-    setDiaSeleccionado(f.fecha || null);
-    if (f.fecha) {
-      const fecha = new Date(f.fecha + "T00:00");
-      setAnio(fecha.getFullYear());
-      setMes(fecha.getMonth());
-    }
-  }
   // [sinLugares]: el efecto usa esta prop, así que va en la lista. Si
   // cambiara, React volvería a cargar los horarios.
 
@@ -145,7 +133,6 @@ export default function Calendario({ onConfirmarHorarios, sinLugares, alumno, in
   const puedeAvanzar = diferenciaMeses < MESES_ADELANTE;
 
   function cambiarMes(cantidad) {
-    setFiltros({ ...filtros, fecha: "" });
     let nuevoMes = mes + cantidad;
     let nuevoAnio = anio;
     // "let" declara una variable que sí se puede reasignar,
@@ -267,19 +254,15 @@ export default function Calendario({ onConfirmarHorarios, sinLugares, alumno, in
     !filas.some(h => h.id === b.id)));
   const fechaMinima = fechaISO(hoy);
   const fechaMaxima = fechaISO(new Date(hoy.getFullYear(), hoy.getMonth() + MESES_ADELANTE + 1, 0));
-  // Al elegir otro día se quita la fecha y se conserva el rango horario.
-  const filtrosOtroDia = { ...filtros, fecha: "" };
   const hayOtroDia = opcionActual && filas.some(h =>
     h.fecha >= fechaMinima && h.fecha <= fechaMaxima &&
     h.duracion_minutos >= MINUTOS_MINIMOS &&
-    !selecciones.some(s => s.fecha === h.fecha) &&
-    coincide(h, filtrosOtroDia)
+    !selecciones.some(s => s.fecha === h.fecha)
   );
 
   function agregar() {
     setInicioElegido(null);
     setDiaSeleccionado(null);
-    setFiltros(filtrosOtroDia);
   }
 
   if (cargando) {
@@ -292,8 +275,6 @@ export default function Calendario({ onConfirmarHorarios, sinLugares, alumno, in
 
   return (
     <div className="w-full max-w-md">
-      <FiltrosHorarios filtros={filtros} cambiar={cambiarFiltros}
-        min={fechaMinima} max={fechaMaxima} />
       <div className="flex items-center justify-between mb-4">
         <button
           onClick={() => cambiarMes(-1)}
@@ -334,7 +315,7 @@ export default function Calendario({ onConfirmarHorarios, sinLugares, alumno, in
 
       {!disponibilidad.some(h => h.duracion >= MINUTOS_MINIMOS) && (
         <p className="mb-4">
-          {sinLugares ? "Por ahora no hay horarios disponibles. Consultá al 3878662230." : "No hay horarios para estos filtros."}
+          {sinLugares ? "Por ahora no hay horarios disponibles. Consultá al 3878662230." : "No hay horarios disponibles."}
         </p>
       )}
 

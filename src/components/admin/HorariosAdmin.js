@@ -174,10 +174,8 @@ export default function HorariosAdmin() {
             al final sobra media hora, se agrega la media hora final.
             </p>
             {DIAS.map((nombre, i) => (
-            <div key={nombre} className="grid grid-cols-[1fr_auto_auto] sm:grid-cols-[8rem_auto_auto] items-center gap-2">
-                {/* grid-cols-[...]: tres columnas; la primera ocupa el lugar que
-                    sobra (1fr) y las otras dos lo justo (auto). */}
-                <span className="text-sm">
+            <div key={nombre} className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
+                <span className="col-span-full sm:col-span-1 text-sm">
                 {nombre} {formatearDia(sumarDias(lunes, i))}
                 </span>
                 <input
@@ -187,7 +185,7 @@ export default function HorariosAdmin() {
                 aria-label={`${nombre}: desde`}
                 value={rangos[i].desde}
                 onChange={(e) => cambiarRango(i, "desde", e.target.value)}
-                className="border border-borde rounded-lg px-2 py-1 bg-superficie"
+                className="min-w-0 w-full border border-borde rounded-lg px-2 py-1 bg-superficie"
                 />
                 <input
                 type="time"
@@ -195,7 +193,7 @@ export default function HorariosAdmin() {
                 aria-label={`${nombre}: hasta`}
                 value={rangos[i].hasta}
                 onChange={(e) => cambiarRango(i, "hasta", e.target.value)}
-                className="border border-borde rounded-lg px-2 py-1 bg-superficie"
+                className="min-w-0 w-full border border-borde rounded-lg px-2 py-1 bg-superficie"
                 />
             </div>
             ))}

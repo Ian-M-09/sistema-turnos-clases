@@ -313,9 +313,9 @@ export default function MateriasAdmin({ profesorId }) {
                         {materias.map((materia) => (
                             <li
                                 key={materia.nombre}
-                                className="flex items-start justify-between gap-3 border border-borde rounded-lg p-3"
+                                className="flex flex-wrap items-start justify-between gap-3 border border-borde rounded-lg p-3"
                             >
-                                <div className="min-w-0">
+                                <div className="min-w-0 flex-[1_1_12rem] wrap-anywhere">
                                     <p className="font-medium">{materia.nombre}</p>
                                     <p className="text-sm text-texto/70">
                                         {materia.precio_paquete != null
@@ -330,19 +330,21 @@ export default function MateriasAdmin({ profesorId }) {
                                         <p className="text-sm mt-1 whitespace-pre-wrap">{materia.descripcion}</p>
                                     )}
                                 </div>
-                                <button type="button" className="underline text-sm" disabled={guardando}
-                                    onClick={e => {
-                                        editar(materia);
-                                        e.currentTarget.closest("section").scrollIntoView();
-                                    }}>Editar</button>
-                                <button
-                                    type="button"
-                                    onClick={() => handleEliminar(materia)}
-                                    disabled={eliminando !== null}
-                                    className="underline text-sm shrink-0 disabled:opacity-60"
-                                >
-                                    {eliminando === materia.nombre ? "Eliminando..." : "Eliminar"}
-                                </button>
+                                <div className="ml-auto flex flex-wrap gap-3">
+                                    <button type="button" className="underline text-sm" disabled={guardando}
+                                        onClick={e => {
+                                            editar(materia);
+                                            e.currentTarget.closest("section").scrollIntoView();
+                                        }}>Editar</button>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleEliminar(materia)}
+                                        disabled={eliminando !== null}
+                                        className="underline text-sm shrink-0 disabled:opacity-60"
+                                    >
+                                        {eliminando === materia.nombre ? "Eliminando..." : "Eliminar"}
+                                    </button>
+                                </div>
                             </li>
                         ))}
                     </ul>
